@@ -151,7 +151,9 @@ class ForecastEmailConfigController extends Controller
             $semana   = (int) ceil($now->day / 7);
             $mes      = $meses[$now->month];
             $mesStart = $now->copy()->startOfMonth()->toDateString();
-            $mesEnd   = $now->copy()->endOfMonth()->toDateString();
+            // Misma ventana ampliada que usa el cron (mes + 2): ver MESES_VENTANA_DESPACHO
+            // en SendForecastEmails. Si el usuario eligió un rango manual se respeta tal cual.
+            $mesEnd   = $now->copy()->addMonths(2)->endOfMonth()->toDateString();
         }
 
         // Buscar la ejecutiva seleccionada o la primera disponible con pronósticos este mes
@@ -234,16 +236,20 @@ class ForecastEmailConfigController extends Controller
 
         $forecasts = DB::table('sales_forecasts as sf')
             ->join('clients as c', DB::raw('c.nit COLLATE utf8mb4_unicode_ci'), '=', DB::raw('sf.nit COLLATE utf8mb4_unicode_ci'))
-            ->joinSub($productsUniqCode, 'pu', function ($j) {
+            // LEFT JOIN a propósito: hay códigos pronosticados que todavía no existen
+            // en `products`. Con INNER JOIN esas líneas desaparecían del correo y el
+            // pronóstico quedaba subestimado (nov-2026: 9 líneas / 1.275 kg, una de
+            // ellas de 1.000 kg). Ahora salen con el código como nombre y USD en 0.
+            ->leftJoinSub($productsUniqCode, 'pu', function ($j) {
                 $j->on(DB::raw('pu.code COLLATE utf8mb4_unicode_ci'), '=', DB::raw('sf.codigo COLLATE utf8mb4_unicode_ci'));
             })
-            ->join('products as p', 'p.id', '=', 'pu.id')
+            ->leftJoin('products as p', 'p.id', '=', 'pu.id')
             ->where('sf.modelo', 'manual')
             ->where('sf.año', (string) $año)
             ->where('sf.mes', $mes)
             ->where('c.executive_email', $exec->executive_email)
             ->select('c.nit', 'c.client_name', 'sf.codigo', 'p.product_name', 'sf.cantidad_forecast', 'p.price as product_price')
-            ->orderBy('c.client_name')->orderBy('p.product_name')
+            ->orderBy('c.client_name')->orderByRaw('COALESCE(p.product_name, sf.codigo)')
             ->get();
 
         // Despachos reales (partials.type='real'): kg y USD (precio pivote o catálogo × cantidad)
@@ -301,7 +307,7 @@ class ForecastEmailConfigController extends Controller
 
             $clientesMap[$f->nit]['nombre'] = $f->client_name;
             $clientesMap[$f->nit]['productos'][] = [
-                'nombre'        => $f->product_name,
+                'nombre'        => $f->product_name ?: ('Código ' . $f->codigo),
                 'codigo'        => $f->codigo,
                 'pronostico'    => $pronostico,
                 'vendido'       => $vendido,
@@ -329,6 +335,8 @@ class ForecastEmailConfigController extends Controller
             'mes'                 => ucfirst(strtolower($mes)),
             'año'                 => $año,
             'semana'              => $semana,
+            'periodo_desde'       => $mesStart,
+            'periodo_hasta'       => $mesEnd,
             'clientes'            => array_values($clientesMap),
             'total_pronostico'    => $totalPronostico,
             'total_vendido'       => $totalVendido,

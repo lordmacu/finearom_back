@@ -15,6 +15,14 @@ class SendForecastEmails extends Command
     protected $description = 'Envía emails de seguimiento de pronósticos a las ejecutivas según la configuración.';
 
     private const DIAS_SEMANA = [1=>'Lunes',2=>'Martes',3=>'Miércoles',4=>'Jueves',5=>'Viernes',6=>'Sábado',7=>'Domingo'];
+    /**
+     * Meses adicionales que se cuentan como despacho del pronóstico del mes.
+     * El pronóstico es mensual, pero las OC de ese mes se programan y facturan
+     * normalmente en los dos meses siguientes; con ventana de un solo mes el
+     * correo mostraba 0 kg despachados aunque la OC ya estuviera agendada.
+     */
+    private const MESES_VENTANA_DESPACHO = 2;
+
     private const MESES = [
         1=>'ENERO',2=>'FEBRERO',3=>'MARZO',4=>'ABRIL',5=>'MAYO',6=>'JUNIO',
         7=>'JULIO',8=>'AGOSTO',9=>'SEPTIEMBRE',10=>'OCTUBRE',11=>'NOVIEMBRE',12=>'DICIEMBRE',
@@ -58,7 +66,7 @@ class SendForecastEmails extends Command
         $año      = $now->year;
         $mes      = self::MESES[$now->month];
         $mesStart = $now->copy()->startOfMonth()->toDateString();
-        $mesEnd   = $now->copy()->endOfMonth()->toDateString();
+        $mesEnd   = $now->copy()->addMonths(self::MESES_VENTANA_DESPACHO)->endOfMonth()->toDateString();
         $semana   = (int) ceil($now->day / 7);
 
         $this->info("Generando emails de pronóstico — {$mes} {$año}");
@@ -207,17 +215,21 @@ class SendForecastEmails extends Command
 
         $forecasts = DB::table('sales_forecasts as sf')
             ->join('clients as c', DB::raw('c.nit COLLATE utf8mb4_unicode_ci'), '=', DB::raw('sf.nit COLLATE utf8mb4_unicode_ci'))
-            ->joinSub($productsUniqCode, 'pu', function ($j) {
+            // LEFT JOIN a propósito: hay códigos pronosticados que todavía no existen
+            // en `products`. Con INNER JOIN esas líneas desaparecían del correo y el
+            // pronóstico quedaba subestimado (nov-2026: 9 líneas / 1.275 kg, una de
+            // ellas de 1.000 kg). Ahora salen con el código como nombre y USD en 0.
+            ->leftJoinSub($productsUniqCode, 'pu', function ($j) {
                 $j->on(DB::raw('pu.code COLLATE utf8mb4_unicode_ci'), '=', DB::raw('sf.codigo COLLATE utf8mb4_unicode_ci'));
             })
-            ->join('products as p', 'p.id', '=', 'pu.id')
+            ->leftJoin('products as p', 'p.id', '=', 'pu.id')
             ->where('sf.modelo', 'manual')
             ->where('sf.año', (string) $año)
             ->where('sf.mes', $mes)
             ->where('c.executive_email', $exec->executive_email)
             ->select('c.nit', 'c.client_name', 'sf.codigo', 'p.product_name', 'sf.cantidad_forecast', 'p.price as product_price')
             ->orderBy('c.client_name')
-            ->orderBy('p.product_name')
+            ->orderByRaw('COALESCE(p.product_name, sf.codigo)')
             ->get();
 
         // Partials REAL = facturado / despachado
@@ -304,7 +316,7 @@ class SendForecastEmails extends Command
 
             $clientesMap[$f->nit]['nombre'] = $f->client_name;
             $clientesMap[$f->nit]['productos'][] = [
-                'nombre'        => $f->product_name,
+                'nombre'        => $f->product_name ?: ('Código ' . $f->codigo),
                 'codigo'        => $f->codigo,
                 'pronostico'    => $pronostico,
                 'vendido'       => $vendido,
@@ -331,6 +343,8 @@ class SendForecastEmails extends Command
             'mes'                 => ucfirst(strtolower($mes)),
             'año'                 => $año,
             'semana'              => $semana,
+            'periodo_desde'       => $mesStart,
+            'periodo_hasta'       => $mesEnd,
             'clientes'            => array_values($clientesMap),
             'total_pronostico'    => $totalPronostico,
             'total_vendido'       => $totalVendido,

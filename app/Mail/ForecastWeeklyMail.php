@@ -55,7 +55,11 @@ class ForecastWeeklyMail extends Mailable
                 ? $data['total_cumplimiento'] . '%'
                 : '—',
             'mensaje_motivacional' => $this->buildMensajeMotivacional($data['total_cumplimiento']),
-            'tabla_detalle'        => $this->buildTablaHtml($data['clientes']),
+            'tabla_detalle'        => $this->buildTablaHtml(
+                $data['clientes'],
+                $data['periodo_desde'] ?? null,
+                $data['periodo_hasta'] ?? null,
+            ),
         ];
     }
 
@@ -92,11 +96,34 @@ class ForecastWeeklyMail extends Mailable
 </p>';
     }
 
-    private function buildTablaHtml(array $clientes): string
+    /**
+     * Fecha 'YYYY-MM-DD' -> '1 de noviembre de 2026'.
+     */
+    private function fechaLarga(string $fecha): string
+    {
+        $meses = [1 => 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+                  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+        $ts = strtotime($fecha);
+
+        return (int) date('j', $ts) . ' de ' . $meses[(int) date('n', $ts)] . ' de ' . date('Y', $ts);
+    }
+
+    private function buildTablaHtml(array $clientes, ?string $desde = null, ?string $hasta = null): string
     {
         if (empty($clientes)) return '';
 
         $html = '';
+
+        // La ventana de despachos es más larga que el mes del pronóstico (mes + 2):
+        // sin esta nota, ver kilos de diciembre dentro del reporte de noviembre confunde.
+        if ($desde && $hasta) {
+            $html .= '<p style="margin:0 0 14px;padding:8px 12px;background:#f1f5f9;border-left:3px solid #94a3b8;'
+                   . 'border-radius:4px;font-size:12px;color:#475569;line-height:1.5;">'
+                   . 'Las columnas <strong>Desp.</strong> y <strong>Pend. despacho</strong> incluyen todo lo despachado '
+                   . 'y lo programado entre el ' . $this->fechaLarga($desde) . ' y el ' . $this->fechaLarga($hasta)
+                   . ', porque las OC del mes se suelen facturar en los meses siguientes.'
+                   . '</p>';
+        }
 
         foreach ($clientes as $cliente) {
             $html .= '<div style="margin-bottom:20px;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;">';
