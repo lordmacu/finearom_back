@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests\Client;
 
+use App\Models\Client;
+use App\Support\ClientCreditTermPermission;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
 
 class ClientUpdateRequest extends FormRequest
 {
@@ -99,6 +102,35 @@ class ClientUpdateRequest extends FormRequest
             'declaracion_renta_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:5120'],
             'estados_financieros_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:5120'],
         ];
+    }
+
+    /**
+     * El plazo de crédito de un cliente existente solo lo cambian quienes tienen
+     * el permiso (ver ClientCreditTermPermission). Enviar el mismo valor que ya
+     * tiene no cuenta como cambio. El flujo público por token ya lo ignora.
+     */
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator) {
+            $clientId = $this->route('clientId');
+            if (! $clientId || ! $this->has('credit_term')) {
+                return;
+            }
+
+            $client = Client::query()->find($clientId);
+            if (! $client || ClientCreditTermPermission::allows($this->user())) {
+                return;
+            }
+
+            if ($this->normalizarPlazo($this->input('credit_term')) !== $this->normalizarPlazo($client->credit_term)) {
+                $validator->errors()->add('credit_term', 'No tienes permiso para modificar el plazo de crédito.');
+            }
+        });
+    }
+
+    private function normalizarPlazo(mixed $valor): ?int
+    {
+        return ($valor === null || $valor === '' || $valor === 'null') ? null : (int) $valor;
     }
 
     public function messages(): array
