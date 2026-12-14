@@ -17,6 +17,7 @@ class ProformaManualRequest extends FormRequest
             'client_id' => 'required|integer|exists:clients,id',
             'date' => 'nullable|date',
             'flete' => 'nullable|numeric|min:0',
+            'trm' => 'nullable|numeric|gt:0',
             'lines' => 'required|array|min:1',
             'lines.*.code' => 'required|string|max:100',
             'lines.*.description' => 'required|string|max:255',
@@ -32,6 +33,7 @@ class ProformaManualRequest extends FormRequest
             'lines.required' => 'Agrega al menos un producto',
             'lines.min' => 'Agrega al menos un producto',
             'lines.*.quantity.gt' => 'La cantidad debe ser mayor a 0',
+            'trm.gt' => 'La TRM debe ser mayor a 0',
         ];
     }
 }

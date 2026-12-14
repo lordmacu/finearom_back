@@ -8,9 +8,11 @@ use Carbon\Carbon;
 /**
  * Reglas de cálculo de la proforma.
  *
- * - Retenciones (ReteICA, ReteIVA, Retefuente) solo si el subtotal de productos
- *   supera RETENCIONES_DESDE (COP); los porcentajes salen del cliente (ubicación,
- *   tipo de contribuyente, zona franca).
+ * - Retenciones solo si el subtotal de productos supera RETENCIONES_DESDE (COP).
+ *   Cuáles aplican depende del tipo de contribuyente y de si el cliente está en
+ *   Bogotá (ver retencionesDelCliente()); las tasas son fijas:
+ *   Retefuente 2.5% y ReteICA 1.104% (11.04 x mil) sobre el subtotal, ReteIVA 15% sobre el IVA.
+ *   Los % guardados en el cliente (ica/reteiva/retefuente) ya no se usan aquí.
  * - Flete: solo se puede diligenciar si el subtotal es menor a FLETE_HASTA.
  * - Nacional (CO) va en pesos con la TRM del día; exportación en USD.
  * - Validez: VALIDEZ_DIAS_HABILES días hábiles desde la emisión.
@@ -22,6 +24,11 @@ class ProformaService
     public const VALIDEZ_DIAS_HABILES = 8;
     /** Días hábiles restantes (o menos) en los que se avisa que está por vencer. */
     public const AVISO_DIAS_HABILES = 2;
+
+    public const TASA_RETEFUENTE = 2.5;
+    public const TASA_RETEICA = 1.104;
+    /** Porcentaje del IVA (no del subtotal). */
+    public const TASA_RETEIVA = 15;
 
     public const CUENTA_BANCARIA = 'ITAU COLOMBIA SA, cuenta corriente # 007455090';
 
@@ -36,6 +43,56 @@ class ProformaService
     public function trmDelDia(?string $date = null): float
     {
         return $this->trmService->getTrm($date ?: now()->format('Y-m-d'));
+    }
+
+    /**
+     * TRM con la que se genera la proforma: la que eligió el usuario o, si no
+     * eligió ninguna, la del día. En exportación no aplica (0).
+     */
+    public function resolverTrm(string $country, string $date, mixed $trmElegida = null): float
+    {
+        if (! $this->esNacional($country)) {
+            return 0.0;
+        }
+
+        return is_numeric($trmElegida) && (float) $trmElegida > 0
+            ? (float) $trmElegida
+            : $this->trmDelDia($date);
+    }
+
+    /**
+     * Qué retenciones nos aplica el cliente según su tipo de contribuyente y ciudad:
+     *  - Gran contribuyente: Retefuente + ReteIVA, y ReteICA si está en Bogotá.
+     *  - Responsable de IVA (régimen común): Retefuente, y ReteICA si está en Bogotá.
+     *  - No responsable de IVA, régimen simple, no residente o sin tipo: ninguna.
+     *
+     * @return array{retefuente: float, reteica: float, reteiva: float}  tasas en %
+     */
+    public function retencionesDelCliente(Client $client): array
+    {
+        $tipo = strtolower(trim((string) $client->taxpayer_type));
+        $bogota = $this->esBogota($client);
+
+        $granContribuyente = $tipo === 'gran_contribuyente';
+        $responsableIva = in_array($tipo, ['regimen_comun', 'responsable_iva'], true);
+
+        if (! $granContribuyente && ! $responsableIva) {
+            return ['retefuente' => 0.0, 'reteica' => 0.0, 'reteiva' => 0.0];
+        }
+
+        return [
+            'retefuente' => self::TASA_RETEFUENTE,
+            'reteica' => $bogota ? self::TASA_RETEICA : 0.0,
+            'reteiva' => $granContribuyente ? (float) self::TASA_RETEIVA : 0.0,
+        ];
+    }
+
+    public function esBogota(Client $client): bool
+    {
+        $ciudad = $client->city ?: $client->registration_city;
+        $ascii = strtolower(\Illuminate\Support\Str::ascii((string) $ciudad));
+
+        return str_contains($ascii, 'bogota');
     }
 
     /**
@@ -81,21 +138,25 @@ class ProformaService
         ];
 
         $retencionesAplican = $nacional && $subtotal > self::RETENCIONES_DESDE;
+        $tasas = ['retefuente' => 0.0, 'reteica' => 0.0, 'reteiva' => 0.0];
 
         if ($nacional) {
             $totals['iva'] = $client->iva ? $base * ($client->iva / 100) : 0.0;
             if ($retencionesAplican) {
-                $totals['rete_ica'] = $client->ica ? $base * ($client->ica / 100) : 0.0;
-                $totals['rete_iva'] = $client->reteiva ? $base * ($client->reteiva / 100) : 0.0;
-                $totals['rete_fte'] = $client->retefuente ? $base * ($client->retefuente / 100) : 0.0;
+                $tasas = $this->retencionesDelCliente($client);
+                // Retefuente y ReteICA sobre el subtotal (antes de IVA); ReteIVA sobre el IVA
+                $totals['rete_fte'] = $base * ($tasas['retefuente'] / 100);
+                $totals['rete_ica'] = $base * ($tasas['reteica'] / 100);
+                $totals['rete_iva'] = $totals['iva'] * ($tasas['reteiva'] / 100);
             }
-            // subtotal + IVA - ReteICA - ReteIVA - Retefuente
+            // subtotal + IVA - Retefuente - ReteICA - ReteIVA
             $totals['total'] = $base + $totals['iva'] - $totals['rete_ica'] - $totals['rete_iva'] - $totals['rete_fte'];
         }
 
         return [
             'items' => $items,
             'totals' => $totals,
+            'tasas' => $tasas,
             'flete_aplica' => $fleteAplica,
             'retenciones_aplican' => $retencionesAplican,
         ];
@@ -180,10 +241,10 @@ class ProformaService
             'invoice' => ['number' => $numeroFactura],
             'items' => $calc['items'],
             'client_rates' => [
-                'iva' => $client->iva,
-                'ica' => $client->ica,
-                'reteiva' => $client->reteiva,
-                'retefuente' => $client->retefuente,
+                'iva' => $nacional ? $client->iva : 0,
+                'ica' => $calc['tasas']['reteica'],
+                'reteiva' => $calc['tasas']['reteiva'],
+                'retefuente' => $calc['tasas']['retefuente'],
             ],
             'totals' => $calc['totals'],
             'cuenta_bancaria' => self::CUENTA_BANCARIA,

@@ -366,7 +366,7 @@
 
                     @if (($totals['rete_iva'] ?? 0) > 0)
                         <tr>
-                            <td>RETE IVA @if(isset($client_rates['reteiva'])) ({{ $client_rates['reteiva'] }}%) @endif</td>
+                            <td>RETE IVA @if(isset($client_rates['reteiva'])) ({{ $client_rates['reteiva'] }}% del IVA) @endif</td>
                             <td class="text-right font-bold">${{ number_format($totals['rete_iva'] ?? 0, 2) }}</td>
                         </tr>
                     @endif

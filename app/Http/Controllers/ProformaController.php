@@ -35,7 +35,7 @@ class ProformaController extends Controller
             'country' => $country,
             'date' => $date,
             'flete' => (float) $request->input('flete', 0),
-            'trm' => $this->proformaService->esNacional($country) ? $this->proformaService->trmDelDia($date) : 0.0,
+            'trm' => $this->proformaService->resolverTrm($country, $date, $request->input('trm')),
         ];
 
         $lines = array_map(fn ($l) => [
@@ -63,6 +63,8 @@ class ProformaController extends Controller
             'country' => $params['country'],
             'currency' => $this->proformaService->esNacional($params['country']) ? 'COP' : 'USD',
             'trm' => $params['trm'],
+            'trm_del_dia' => $this->proformaService->esNacional($params['country']) ? $this->proformaService->trmDelDia($params['date']) : 0.0,
+            'tasas' => $calc['tasas'],
             'items' => $calc['items'],
             'totals' => $calc['totals'],
             'flete_aplica' => $calc['flete_aplica'],

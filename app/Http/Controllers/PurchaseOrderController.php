@@ -746,8 +746,8 @@ class PurchaseOrderController extends Controller
     }
 
     /**
-     * Parámetros de la proforma. Nacional: en pesos con la TRM del día de la
-     * fecha de emisión (no la de la orden); exportación: en USD.
+     * Parámetros de la proforma. Nacional: en pesos con la TRM que elija el usuario
+     * (por defecto la del día de emisión, no la de la orden); exportación: en USD.
      */
     protected function proformaParams(array $input): array
     {
@@ -759,7 +759,7 @@ class PurchaseOrderController extends Controller
             'country' => $country,
             'date' => $date,
             'flete' => (float) ($input['flete'] ?? 0),
-            'trm' => $service->esNacional($country) ? $service->trmDelDia($date) : 0.0,
+            'trm' => $service->resolverTrm($country, $date, $input['trm'] ?? null),
         ];
     }
 
@@ -787,7 +787,9 @@ class PurchaseOrderController extends Controller
             'country' => $params['country'],
             'currency' => $service->esNacional($params['country']) ? 'COP' : 'USD',
             'trm' => $params['trm'],
+            'trm_del_dia' => $service->esNacional($params['country']) ? $service->trmDelDia($params['date']) : 0.0,
             'totals' => $calc['totals'],
+            'tasas' => $calc['tasas'],
             'flete_aplica' => $calc['flete_aplica'],
             'retenciones_aplican' => $calc['retenciones_aplican'],
             'reglas' => [
