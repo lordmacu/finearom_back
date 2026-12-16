@@ -118,6 +118,9 @@ class ClientWelcomeMail extends Mailable implements ShouldQueue
             ? 'Faltan ' . $pendientes . ' de ' . count(self::CAMPOS_INTERNOS) . ' campos internos por completar'
             : 'Campos internos: ya están completos';
 
+        // Botón claro con borde: la plantilla fuerza todos los enlaces a azul
+        // oscuro (a { color: #121e45 !important }), así que un fondo oscuro
+        // dejaba el texto ilegible.
         $base = rtrim((string) (config('app.frontend_url') ?? config('app.url')), '/');
         $enlace = $base . '/clients/' . $this->client->id . '/edit';
 
@@ -128,8 +131,9 @@ class ClientWelcomeMail extends Mailable implements ShouldQueue
             . 'Hay que completarlos o corregirlos desde la plataforma.'
             . '</p>'
             . '<table style="width:100%;border-collapse:collapse;margin-bottom:12px;">' . $filas . '</table>'
-            . '<a href="' . e($enlace) . '" style="display:inline-block;padding:9px 16px;background:#1F2345;color:#ffffff;'
-            . 'text-decoration:none;border-radius:4px;font-size:13px;font-weight:bold;">Completar en la plataforma</a>'
+            . '<a href="' . e($enlace) . '" style="display:inline-block;padding:8px 16px;background:#ffffff;border:2px solid #121e45;'
+            . 'color:#121e45 !important;text-decoration:none;border-radius:4px;font-size:13px;font-weight:bold;">'
+            . 'Completar en la plataforma</a>'
             . '</div>';
     }
 
