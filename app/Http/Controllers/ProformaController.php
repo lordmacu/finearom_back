@@ -130,6 +130,8 @@ class ProformaController extends Controller
             $processedData = [];
             $updatedCount = 0;
             $notFoundNits = [];
+            $tiposNoReconocidos = [];
+            $ciudadesDistintas = [];
 
             // Construir mapa de nombre de columna → índice desde la fila 1 (headers)
             $colMap = [];
@@ -217,6 +219,26 @@ class ProformaController extends Controller
                     ]);
                 }
 
+                // La proforma calcula las retenciones con taxpayer_type y city de la
+                // ficha, así que el Excel también los actualiza. El tipo solo se
+                // cambia si el texto se reconoce; la ciudad de la ficha es una lista
+                // fija, así que solo se llena si está vacía y, si no coincide con el
+                // Excel en si es Bogotá o no, se avisa para corregirla a mano.
+                $tipoFicha = ProformaService::tipoContribuyenteDesdeTexto($tipoContribuyente);
+                if ($tipoFicha !== null) {
+                    $updatePayload['taxpayer_type'] = $tipoFicha;
+                } elseif (trim($tipoContribuyente) !== '') {
+                    $tiposNoReconocidos[] = $nit . ' (' . trim($tipoContribuyente) . ')';
+                }
+
+                if ($client && trim($ciudad) !== '') {
+                    if (blank($client->city)) {
+                        $updatePayload['city'] = trim($ciudad);
+                    } elseif (ProformaService::textoEsBogota($client->city) !== ProformaService::textoEsBogota($ciudad)) {
+                        $ciudadesDistintas[] = $nit . ' (ficha: ' . $client->city . ', Excel: ' . trim($ciudad) . ')';
+                    }
+                }
+
                 if ($client) {
                     $client->update($updatePayload);
                     $updatedCount++;
@@ -233,6 +255,8 @@ class ProformaController extends Controller
                     'total_rows' => count($processedData),
                     'updated_count' => $updatedCount,
                     'not_found_nits' => $notFoundNits,
+                    'tipos_no_reconocidos' => $tiposNoReconocidos,
+                    'ciudades_distintas' => $ciudadesDistintas,
                 ],
             ]);
 

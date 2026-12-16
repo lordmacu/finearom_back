@@ -87,6 +87,33 @@ class ProformaService
         ];
     }
 
+    /**
+     * Traduce el "Tipo Contribuyente" escrito en el Excel de proforma al valor
+     * que guarda la ficha del cliente (taxpayer_type). Devuelve null si el texto
+     * no se reconoce, para no pisar la ficha con un valor inventado.
+     */
+    public static function tipoContribuyenteDesdeTexto(?string $texto): ?string
+    {
+        $t = strtoupper(trim(\Illuminate\Support\Str::ascii((string) $texto)));
+        if ($t === '') {
+            return null;
+        }
+
+        return match (true) {
+            str_contains($t, 'GRAN') => 'gran_contribuyente',
+            str_contains($t, 'NO RESIDENTE') => 'no_residente_pais',
+            str_contains($t, 'NO RESPONSABLE') => 'no_responsable_iva',
+            str_contains($t, 'SIMPLE') => 'regimen_simple',
+            str_contains($t, 'RESPONSABLE'), str_contains($t, 'COMUN') => 'regimen_comun',
+            default => null,
+        };
+    }
+
+    public static function textoEsBogota(?string $ciudad): bool
+    {
+        return str_contains(strtolower(\Illuminate\Support\Str::ascii((string) $ciudad)), 'bogota');
+    }
+
     public function esBogota(Client $client): bool
     {
         $ciudad = $client->city ?: $client->registration_city;
