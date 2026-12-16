@@ -77,6 +77,31 @@ class ClientWelcomeInternalNoticeTest extends TestCase
         $this->assertStringContainsString('45', $html);
     }
 
+    public function test_plazo_de_credito_cero_es_contado_no_pendiente(): void
+    {
+        // Así llega de la BD (integer) al crear un cliente de contado
+        $html = $this->aviso($this->cliente([
+            'credit_term' => 0,
+            'client_type' => 'B',
+            'lead_time'   => null,
+        ]));
+
+        $this->assertStringContainsString('Faltan 1 de 3 campos internos', $html);
+        $this->assertSame(1, substr_count($html, 'Pendiente por completar'));
+        $this->assertStringContainsString('0 (contado)', $html);
+    }
+
+    public function test_lead_time_cero_sigue_pendiente(): void
+    {
+        $html = $this->aviso($this->cliente([
+            'credit_term' => 30,
+            'client_type' => 'B',
+            'lead_time'   => 0,
+        ]));
+
+        $this->assertStringContainsString('Faltan 1 de 3 campos internos', $html);
+    }
+
     public function test_incluye_el_enlace_para_completar_en_la_plataforma(): void
     {
         $html = $this->aviso($this->cliente(['credit_term' => null]));

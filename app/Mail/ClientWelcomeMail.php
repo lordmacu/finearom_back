@@ -34,6 +34,9 @@ class ClientWelcomeMail extends Mailable implements ShouldQueue
         'lead_time'   => 'Lead time (días)',
     ];
 
+    /** Campos donde 0 es un valor real: plazo de crédito 0 = venta de contado. */
+    private const CERO_ES_VALOR = ['credit_term'];
+
     /**
      * @param bool $internalNotice Agrega el aviso de campos internos pendientes.
      *                             Solo para la copia que va al equipo de Finearom,
@@ -94,13 +97,15 @@ class ClientWelcomeMail extends Mailable implements ShouldQueue
 
         foreach (self::CAMPOS_INTERNOS as $campo => $etiqueta) {
             $valor = $this->client->{$campo};
-            $vacio = $valor === null || $valor === '' || $valor === 0;
+            $vacio = $valor === null || $valor === ''
+                || (! in_array($campo, self::CERO_ES_VALOR, true) && (int) $valor === 0 && is_numeric($valor));
 
             if ($vacio) {
                 $pendientes++;
                 $celda = '<span style="color:#b45309;font-weight:bold;">Pendiente por completar</span>';
             } else {
-                $celda = '<span style="color:#374151;">' . e((string) $valor) . '</span>';
+                $texto = ($campo === 'credit_term' && (int) $valor === 0) ? '0 (contado)' : (string) $valor;
+                $celda = '<span style="color:#374151;">' . e($texto) . '</span>';
             }
 
             $filas .= '<tr>'
