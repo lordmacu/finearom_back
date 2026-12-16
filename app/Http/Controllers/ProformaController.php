@@ -273,8 +273,8 @@ class ProformaController extends Controller
 
         // Example rows
         $sheet->fromArray([
-            ['900123456', 'Empresa Ejemplo S.A.S', 'SI', 'Bogotá', 'RESPONSABLE DE IVA', '', 'IVA:19', 'RETE FUENTE:2.5', 'RETE IVA:1.104', 'ICA:1.10'],
-            ['800987654', 'Comercial Demo Ltda', 'NO', 'Medellín', 'NO RESPONSABLE', 'X', '19', '2.5', '1.104', ''],
+            ['900123456', 'Empresa Ejemplo S.A.S', 'SI', 'Bogotá', 'GRAN CONTRIBUYENTE', '', 'IVA:19', 'RETE FUENTE:2.5', 'RETE IVA:15', 'ICA:1.104'],
+            ['800987654', 'Comercial Demo Ltda', 'NO', 'Medellín', 'RESPONSABLE DE IVA', '', '19', '2.5', '0', ''],
         ], null, 'A2');
 
         // Auto-size columns
@@ -321,7 +321,7 @@ class ProformaController extends Controller
     }
 
     /**
-     * Extrae el valor de RETE IVA del formato "RETE IVA:1.104"
+     * Extrae el valor de RETE IVA del formato "RETE IVA:15" (15% del IVA)
      */
     private function parseReteIva(string $reteiva): ?float
     {
@@ -335,7 +335,7 @@ class ProformaController extends Controller
     }
 
     /**
-     * Extrae el valor de ICA del formato "ICA:1.10"
+     * Extrae el valor de ICA del formato "ICA:1.104" (11.04 x mil)
      */
     private function parseIca(string $ica): ?float
     {
